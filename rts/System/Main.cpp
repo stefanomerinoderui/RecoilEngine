@@ -22,6 +22,7 @@
 #include <nowide/args.hpp>
 
 #include <clocale>
+#include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 
@@ -50,11 +51,22 @@ int Run(int argc, char* argv[])
 	Threading::SetMainThread();
 
 #ifdef __linux__
-	// Quark Anticheat: register this process with the local Quark Daemon (if running)
-	// so the Ring-0 kernel module can deny external ptrace/proc-mem access to it.
-	// Fails open (logs and continues unprotected) when the daemon isn't present.
-	if (quark_sdk_init() != 0)
-		LOG("[QuarkAnticheat] daemon not detected, running unprotected");
+	// Quark Anticheat: register this process with the local Quark Daemon so the
+	// Ring-0 kernel module can deny external ptrace/proc-mem access to it.
+	// Fails closed: the engine never runs without full protection.
+	if (quark_sdk_init() != 0) {
+		// stderr, not LOG: no log sink is registered yet at this point
+		fprintf(stderr, "[QuarkAnticheat] FATAL: protection could not be established (is the Quark daemon running?), refusing to run unprotected\n");
+		return EXIT_FAILURE;
+	}
+
+	// Without BPF-LSM the enforcement hooks are missing, and a cheater controls
+	// the boot parameters on their own machine.
+	if (!quark_sdk_is_bpf_lsm_active()) {
+		fprintf(stderr, "[QuarkAnticheat] FATAL: BPF-LSM is not active on this system, refusing to run without full protection\n");
+		quark_sdk_close();
+		return EXIT_FAILURE;
+	}
 #endif
 
 	LOG("%s: thread affinity %x", __func__, Threading::GetAffinity());
