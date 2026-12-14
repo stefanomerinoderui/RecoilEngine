@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "quark_attest.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -92,6 +94,28 @@ int quark_sdk_is_bpf_lsm_active(void);
  * empty) or buf/buf_size are invalid.
  */
 int quark_sdk_get_version(char *buf, size_t buf_size);
+
+/**
+ * Answers a game server's attestation challenge (see quark_attest.h and
+ * quark_server.h): the daemon has quark_cli ask the kernel module whether this
+ * process is protected right now and sign that answer, together with the
+ * challenge, with this machine's key. The game forwards the response to the
+ * server untouched; only the server decides whether it is good enough.
+ *
+ * Unlike quark_sdk_is_active(), which only says the daemon socket is open,
+ * the response can't be forged or replayed by editing this process.
+ *
+ * @param challenge      The server's challenge, exactly QUARK_CHALLENGE_SIZE
+ *                       (73) bytes.
+ * @param response       Out buffer, at least QUARK_RESPONSE_SIZE (307) bytes.
+ * @param response_len   Set to the bytes written (QUARK_RESPONSE_SIZE) or 0.
+ * Blocks for up to a few seconds while the kernel is queried.
+ * Returns 0 on success, -1 on failure (not initialized, malformed challenge,
+ * or the daemon could not produce a signed report).
+ */
+int quark_sdk_attest(const uint8_t *challenge, size_t challenge_len,
+                     uint8_t *response, size_t response_size,
+                     size_t *response_len);
 
 /**
  * Closes the Quark SDK connection and cleans up resources.
