@@ -3,10 +3,12 @@
 #include "BaseNetProtocol.h"
 
 #include "Game/Players/PlayerStatistics.h"
+#include "Net/QuarkAttestation.h"
 #include "Sim/Misc/TeamStatistics.h"
 #include "System/Net/RawPacket.h"
 #include "System/Net/PackPacket.h"
 #include "System/Net/ProtocolDef.h"
+#include <cassert>
 #include <cinttypes>
 
 using netcode::PackPacket;
@@ -547,6 +549,25 @@ PacketType CBaseNetProtocol::SendPing(uint8_t playerNum, uint8_t pingTag, float 
 }
 
 
+PacketType CBaseNetProtocol::SendQuarkChallenge(const std::vector<uint8_t>& challenge)
+{
+	assert(challenge.size() == quark::ATTEST_CHALLENGE_SIZE);
+
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + quark::ATTEST_CHALLENGE_SIZE, NETMSG_QUARK_CHALLENGE);
+	*packet << challenge;
+	return PacketType(packet);
+}
+
+PacketType CBaseNetProtocol::SendQuarkResponse(const std::vector<uint8_t>& response)
+{
+	assert(response.size() == quark::ATTEST_RESPONSE_SIZE);
+
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + quark::ATTEST_RESPONSE_SIZE, NETMSG_QUARK_RESPONSE);
+	*packet << response;
+	return PacketType(packet);
+}
+
+
 PacketType CBaseNetProtocol::SendClientData(uint8_t playerNum, const std::vector<uint8_t>& data)
 {
 	const uint32_t payloadSize = sizeof(playerNum) + data.size();
@@ -675,6 +696,8 @@ CBaseNetProtocol::CBaseNetProtocol()
 	proto->AddType(NETMSG_AI_STATE_CHANGED, 4);
 	proto->AddType(NETMSG_GAME_FRAME_PROGRESS, 5);
 	proto->AddType(NETMSG_PING, 1 + (1 + 1 + 4));
+	proto->AddType(NETMSG_QUARK_CHALLENGE, static_cast<int>(1 + quark::ATTEST_CHALLENGE_SIZE));
+	proto->AddType(NETMSG_QUARK_RESPONSE, static_cast<int>(1 + quark::ATTEST_RESPONSE_SIZE));
 
 #ifdef SYNCDEBUG
 	proto->AddType(NETMSG_SD_CHKREQUEST, 5);

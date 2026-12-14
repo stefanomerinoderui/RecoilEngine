@@ -170,6 +170,16 @@ void CGameServer::Initialize()
 	if (!myGameSetup->onlyLocal)
 		udpListener.reset(new netcode::UDPListener(myClientSetup->hostPort, myClientSetup->hostIP));
 
+	// Quark Anticheat: in a match that requires it, challenge every joining
+	// player instead of trusting the quarkActive byte their client sends
+	if (!myGameSetup->onlyLocal && myGameSetup->requireQuarkAnticheat) {
+		if (quark::CServerAttestation::Available()) {
+			quarkAttestation = std::make_unique<quark::CServerAttestation>(spring::format("RecoilEngine %s:%d", myClientSetup->hostIP.c_str(), myClientSetup->hostPort));
+		} else {
+			Message("[QuarkAnticheat] this server was built without the attestation verifier (needs OpenSSL 3); joining players' Quark status is self-reported", false);
+		}
+	}
+
 	AddAutohostInterface(StringToLower(configHandler->GetString("AutohostIP")), configHandler->GetInt("AutohostPort"));
 	Message(spring::format(ServerStart, myClientSetup->hostPort), false);
 
@@ -1907,7 +1917,21 @@ void CGameServer::HandleConnectionAttempts()
 			if (netversion != NETWORK_VERSION)
 				throw netcode::UnpackPacketException(spring::format("Wrong network version: received %d, required %d", (int)netversion, (int)NETWORK_VERSION));
 
-			BindConnection(udpListener->AcceptConnection(), name, passwd, version, platform, false, quarkActive != 0, reconnect, netloss);
+			std::shared_ptr<netcode::CConnection> clientLink = udpListener->AcceptConnection();
+
+			// Quark Anticheat: a new connection must first answer a challenge (see
+			// HandlePendingAttestations); a reconnect is never answered before it is
+			// bound, so it counts only if this name already passed one on this server
+			if (QuarkAttestationRequired()) {
+				if (reconnect == 0) {
+					StartQuarkAttestation(clientLink, name, passwd, version, platform, netloss);
+					continue;
+				}
+
+				quarkActive = quarkAttestation->IsAttested(name);
+			}
+
+			BindConnection(clientLink, name, passwd, version, platform, false, quarkActive != 0, reconnect, netloss);
 		} catch (const netcode::UnpackPacketException& ex) {
 			const asio::ip::udp::endpoint endp = prev->GetEndpoint();
 			const asio::ip::address addr = endp.address();
@@ -1938,6 +1962,111 @@ void CGameServer::HandleConnectionAttempts()
 
 			udpListener->RejectConnection();
 		}
+	}
+}
+
+bool CGameServer::QuarkAttestationRequired() const
+{
+	return (quarkAttestation != nullptr);
+}
+
+void CGameServer::StartQuarkAttestation(
+	std::shared_ptr<netcode::CConnection> clientLink,
+	const std::string& clientName,
+	const std::string& clientPassword,
+	const std::string& clientVersion,
+	const std::string& clientPlatform,
+	int netloss
+) {
+	// the client's Quark daemon queries the kernel and signs the report, which
+	// takes up to a few seconds; anything slower than this is not answering
+	constexpr int QUARK_ATTEST_TIMEOUT_MS = 10000;
+	// each parked connection is held open until it answers or times out
+	constexpr size_t QUARK_ATTEST_MAX_PENDING = 32;
+
+	const auto Reject = [&](const std::string& reason) {
+		Message(spring::format(ConnectionReject, clientLink->GetFullAddress().c_str(), reason.c_str()));
+		clientLink->Unmute();
+		clientLink->SendData(CBaseNetProtocol::Get().SendRejectConnect(reason));
+		clientLink->Flush(true);
+	};
+
+	if (pendingAttestations.size() >= QUARK_ATTEST_MAX_PENDING) {
+		Reject("too many connections waiting for Quark attestation, try again");
+		return;
+	}
+
+	std::vector<uint8_t> challenge = quarkAttestation->NewChallenge();
+
+	if (challenge.empty()) {
+		Reject("server could not create a Quark attestation challenge");
+		return;
+	}
+
+	Message(spring::format("Connection attempt from %s: sending Quark attestation challenge", clientName.c_str()));
+
+	// unlike BindConnection, answer before knowing whether we want this client:
+	// the challenge is smaller than the attempt that asked for it, and the
+	// password and every other check still run once the response verifies
+	clientLink->Unmute();
+	clientLink->SendData(CBaseNetProtocol::Get().SendQuarkChallenge(challenge));
+	clientLink->Flush(true);
+
+	PendingAttestation& entry = pendingAttestations.emplace_back();
+	entry.clientLink = std::move(clientLink);
+	entry.clientName = clientName;
+	entry.clientPassword = clientPassword;
+	entry.clientVersion = clientVersion;
+	entry.clientPlatform = clientPlatform;
+	entry.challenge = std::move(challenge);
+	entry.deadline = spring_gettime() + spring_msecs(QUARK_ATTEST_TIMEOUT_MS);
+	entry.netloss = netloss;
+}
+
+void CGameServer::HandlePendingAttestations()
+{
+	for (size_t i = 0; i < pendingAttestations.size(); ) {
+		PendingAttestation& entry = pendingAttestations[i];
+
+		bool answered = false;
+		quark::CServerAttestation::Result result;
+
+		// the server's clock decides what counts as late, never the client's
+		if (spring_gettime() > entry.deadline) {
+			answered = true;
+			result.detail = "no Quark attestation response in time";
+		}
+
+		std::shared_ptr<const netcode::RawPacket> packet;
+
+		while (!answered && (packet = entry.clientLink->GetData()) != nullptr) {
+			// a client still in PreGame has nothing else to say; skip whatever else
+			// arrives (e.g. a retransmitted attempt) rather than misreading it
+			if (packet->length <= 0 || packet->data[0] != NETMSG_QUARK_RESPONSE)
+				continue;
+
+			answered = true;
+			result = quarkAttestation->Verify(entry.clientName, entry.challenge, packet->data + 1, packet->length - 1, myGameSetup->quarkAllowTestingBuild);
+		}
+
+		if (!answered) {
+			++i;
+			continue;
+		}
+
+		PendingAttestation done = std::move(entry);
+		pendingAttestations.erase(pendingAttestations.begin() + i);
+
+		if (result.ok) {
+			Message(spring::format(" -> Quark attestation verified for %s (%s)", done.clientName.c_str(), result.detail.c_str()));
+			BindConnection(done.clientLink, done.clientName, done.clientPassword, done.clientVersion, done.clientPlatform, false, true, false, done.netloss);
+			continue;
+		}
+
+		// the link was unmuted for the challenge, so the reason can be sent
+		Message(spring::format(" -> Quark attestation failed for %s: %s", done.clientName.c_str(), result.detail.c_str()));
+		done.clientLink->SendData(CBaseNetProtocol::Get().SendQuit(spring::format("Connection rejected: Quark attestation failed (%s)", result.detail.c_str())));
+		done.clientLink->Flush(true);
 	}
 }
 
@@ -1994,6 +2123,7 @@ void CGameServer::ServerReadNet()
 {
 	// handle new connections
 	HandleConnectionAttempts();
+	HandlePendingAttestations();
 
 	const float updateBandwidth = spring_tomsecs(spring_gettime() - lastBandwidthUpdate) / (float)playerBandwidthInterval;
 	if (updateBandwidth >= 1.0f)

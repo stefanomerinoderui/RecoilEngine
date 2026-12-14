@@ -338,6 +338,22 @@ if    (USE_VALGRIND)
 	endif (VALGRIND_FOUND)
 endif (USE_VALGRIND)
 
+### Quark Anticheat: server-side attestation verifier (rts/Net/QuarkAttestation.cpp)
+# Linux only, and only where OpenSSL 3's libcrypto is available. Without it a
+# server that requires Quark falls back to the client-reported status.
+option(QUARK_ATTEST_SERVER "Verify Quark Anticheat attestation responses on the server (Linux, needs OpenSSL 3 libcrypto)" ON)
+set(QUARK_ATTEST_SERVER_ENABLED FALSE)
+if    (QUARK_ATTEST_SERVER AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	find_package(OpenSSL 3.0 COMPONENTS Crypto)
+	if    (OPENSSL_FOUND AND TARGET OpenSSL::Crypto)
+		set(QUARK_ATTEST_SERVER_ENABLED TRUE)
+		add_compile_definitions(QUARK_ATTEST_SERVER)
+		message(STATUS "Quark attestation verifier: enabled (OpenSSL ${OPENSSL_VERSION})")
+	else  ()
+		message(WARNING "Quark attestation verifier: disabled, OpenSSL 3 libcrypto not found; servers will trust the client-reported Quark status")
+	endif ()
+endif ()
+
 include (CheckSymbolExists)
 check_symbol_exists(strnlen string.h HAVE_STRNLEN)
 if (NOT HAVE_STRNLEN)

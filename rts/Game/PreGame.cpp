@@ -28,8 +28,13 @@
 
 #include "aGui/Gui.h"
 
+#include "Net/QuarkAttestation.h"
+
 #ifdef __linux__
 	#include "System/QuarkAnticheat/quark_sdk.h"
+
+	static_assert(quark::ATTEST_CHALLENGE_SIZE == QUARK_CHALLENGE_SIZE, "challenge size out of sync with quark_attest.h");
+	static_assert(quark::ATTEST_RESPONSE_SIZE == QUARK_RESPONSE_SIZE, "response size out of sync with quark_attest.h");
 #endif
 
 #include "Rendering/Fonts/glFont.h"
@@ -480,6 +485,33 @@ void CPreGame::UpdateClientNet()
 				assert(pregame == this);
 				spring::SafeDelete(pregame);
 				return;
+			} break;
+
+			case NETMSG_QUARK_CHALLENGE: {
+				// Quark Anticheat: the server wants proof, not our word, that the kernel
+				// module protects this process; the local daemon signs it with this
+				// machine's key and we pass the response on untouched
+				std::vector<uint8_t> response;
+
+			#ifdef __linux__
+				if (packet->length == (1 + quark::ATTEST_CHALLENGE_SIZE)) {
+					uint8_t buf[quark::ATTEST_RESPONSE_SIZE];
+					size_t len = 0;
+
+					// blocks for up to a few seconds while the kernel is queried
+					if (quark_sdk_attest(packet->data + 1, quark::ATTEST_CHALLENGE_SIZE, buf, sizeof(buf), &len) == 0 && len == sizeof(buf))
+						response.assign(buf, buf + len);
+				}
+			#endif
+
+				if (response.empty()) {
+					// without a response the server times us out and rejects the connection
+					LOG_L(L_ERROR, "[PreGame::%s] server requires Quark Anticheat attestation, but this client could not produce one (is the Quark daemon running?)", __func__);
+					break;
+				}
+
+				LOG("[PreGame::%s] answering the server's Quark Anticheat attestation challenge", __func__);
+				clientNet->Send(CBaseNetProtocol::Get().SendQuarkResponse(response));
 			} break;
 
 			default: {

@@ -96,6 +96,11 @@ enum NETMSG {
 
 	NETMSG_PING = 78, // uint8_t playerNum, uint8_t pingTag, float localTime
 
+	// Quark Anticheat attestation (fork-only, see rts/Net/QuarkAttestation.h): sent
+	// before the server binds a connection to a player in a match that requires Quark
+	NETMSG_QUARK_CHALLENGE = 79, // uint8_t challenge[73] # server -> connecting client #
+	NETMSG_QUARK_RESPONSE  = 80, // uint8_t response[307] # client -> server, signed by the client's Quark daemon #
+
 	NETMSG_LAST //max types of netmessages, internal only
 };
 

@@ -36,6 +36,7 @@ public:
 		luaDevMode = gs.luaDevMode;
 		noHelperAIs = gs.noHelperAIs;
 		requireQuarkAnticheat = gs.requireQuarkAnticheat;
+		quarkAllowTestingBuild = gs.quarkAllowTestingBuild;
 
 		ghostedBuildings = gs.ghostedBuildings;
 		disableMapDamage = gs.disableMapDamage;
@@ -189,6 +190,9 @@ public:
 	/** Quark Anticheat: if true, joining/hosting this match requires confirmed
 	 * Ring-0 process protection (see rts/System/QuarkAnticheat/quark_sdk.h). */
 	bool requireQuarkAnticheat;
+	/** Quark Anticheat: also accept clients whose signed report says they run a
+	 * Quark testing build (lab matches only; release builds are always accepted). */
+	bool quarkAllowTestingBuild;
 
 	bool ghostedBuildings;
 	bool disableMapDamage;

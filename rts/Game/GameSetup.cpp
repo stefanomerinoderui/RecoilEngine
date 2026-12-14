@@ -31,6 +31,7 @@ CR_REG_METADATA(CGameSetup, (
 	CR_IGNORED(luaDevMode),
 	CR_IGNORED(noHelperAIs),
 	CR_IGNORED(requireQuarkAnticheat),
+	CR_IGNORED(quarkAllowTestingBuild),
 
 	CR_IGNORED(ghostedBuildings),
 	CR_IGNORED(disableMapDamage),
@@ -185,6 +186,7 @@ void CGameSetup::ResetState()
 	luaDevMode = false;
 	noHelperAIs = false;
 	requireQuarkAnticheat = false;
+	quarkAllowTestingBuild = false;
 
 	ghostedBuildings = true;
 	disableMapDamage = false;
@@ -632,6 +634,7 @@ bool CGameSetup::Init(const std::string& buf)
 	file.GetDef(luaDevMode,          "0", "GAME\\ModOptions\\LuaDevMode");
 	file.GetDef(noHelperAIs,         "0", "GAME\\ModOptions\\NoHelperAIs");
 	file.GetDef(requireQuarkAnticheat, "0", "GAME\\ModOptions\\RequireQuarkAnticheat");
+	file.GetDef(quarkAllowTestingBuild, "0", "GAME\\ModOptions\\QuarkAllowTestingBuild");
 	file.GetDef(maxUnitsPerTeam, "32000", "GAME\\ModOptions\\MaxUnits");
 	file.GetDef(disableMapDamage,    "0", "GAME\\ModOptions\\DisableMapDamage");
 	file.GetDef(ghostedBuildings,    "1", "GAME\\ModOptions\\GhostedBuildings");

@@ -28,6 +28,9 @@ if(UNIX AND NOT (CMAKE_SYSTEM_NAME MATCHES "OpenBSD"))
 	list(APPEND engineDedicatedLibraries libunwind::libunwind)
 endif()
 list(APPEND engineDedicatedLibraries ${LZMA_LIBRARY})
+if    (QUARK_ATTEST_SERVER_ENABLED)
+	list(APPEND engineDedicatedLibraries OpenSSL::Crypto)
+endif ()
 
 #nowide for Windows utf-8 abstraction layer
 list(APPEND engineDedicatedLibraries "nowide::nowide")

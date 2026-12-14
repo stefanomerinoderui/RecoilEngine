@@ -114,6 +114,10 @@ if(UNIX AND NOT (CMAKE_SYSTEM_NAME MATCHES "OpenBSD"))
 	list(APPEND engineCommonLibraries libunwind::libunwind ${LZMA_LIBRARY})
 endif()
 
+if    (QUARK_ATTEST_SERVER_ENABLED)
+	list(APPEND engineCommonLibraries OpenSSL::Crypto)
+endif ()
+
 
 
 ### Assemble engine sources

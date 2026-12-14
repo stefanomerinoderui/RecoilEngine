@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Game/GameData.h"
+#include "Net/QuarkAttestation.h"
 #include "Sim/Misc/GlobalConstants.h"
 #include "Sim/Misc/TeamBase.h"
 #include "System/float3.h"
@@ -163,6 +164,19 @@ private:
 	void ProcessPacket(const unsigned playerNum, std::shared_ptr<const netcode::RawPacket> packet);
 	void CheckSync();
 	void HandleConnectionAttempts();
+	/** @brief true when new connections must answer a Quark challenge before they are bound */
+	bool QuarkAttestationRequired() const;
+	/** @brief sends a Quark challenge to an accepted (not yet bound) connection and parks it */
+	void StartQuarkAttestation(
+		std::shared_ptr<netcode::CConnection> clientLink,
+		const std::string& clientName,
+		const std::string& clientPassword,
+		const std::string& clientVersion,
+		const std::string& clientPlatform,
+		int netloss
+	);
+	/** @brief binds parked connections whose response verified, rejects the rest once they fail or time out */
+	void HandlePendingAttestations();
 	bool ValidateAICommandTeam(uint8_t aiID, int cmdID, const netcode::RawPacket& packet, const GameParticipant& player);
 	void ServerReadNet();
 
@@ -288,6 +302,20 @@ private:
 	static std::array<std::string, 26> commandBlacklist;
 
 	std::unique_ptr<netcode::UDPListener> udpListener;
+
+	/// Quark Anticheat: connections waiting for their NETMSG_QUARK_RESPONSE
+	struct PendingAttestation {
+		std::shared_ptr<netcode::CConnection> clientLink;
+		std::string clientName;
+		std::string clientPassword;
+		std::string clientVersion;
+		std::string clientPlatform;
+		std::vector<uint8_t> challenge;
+		spring_time deadline;
+		int netloss = 0;
+	};
+	std::vector<PendingAttestation> pendingAttestations;
+	std::unique_ptr<quark::CServerAttestation> quarkAttestation;
 	std::unique_ptr<CDemoReader> demoReader;
 	std::unique_ptr<CDemoRecorder> demoRecorder;
 	std::unique_ptr<AutohostInterface> hostif;

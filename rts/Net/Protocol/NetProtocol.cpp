@@ -149,6 +149,9 @@ std::shared_ptr<const netcode::RawPacket> CNetProtocol::GetData(int frameNum)
 		return ret;
 	if (ret->data[0] == NETMSG_GAMEDATA)
 		return ret;
+	// Quark Anticheat: a one-time server nonce, meaningless when a demo is replayed
+	if (ret->data[0] == NETMSG_QUARK_CHALLENGE)
+		return ret;
 
 	if (demoRecordPtr->IsValid())
 		demoRecordPtr->SaveToDemo(ret->data, ret->length, GetPacketTime(frameNum));
